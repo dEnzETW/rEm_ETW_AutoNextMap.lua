@@ -1,285 +1,625 @@
--- ETW ANTI GRAB V2 | PRE-DODGE UI
--- Standalone test. Does not modify GELUT.lua.
--- Earlier warning trigger: nearby player proximity + external constraint detection.
--- Client-side teleport is not guaranteed to override server-authoritative Grab.
+--keybind to open is comma
+--made by Gi#7331
 
-local Players = game:GetService("Players")
+local IsStudio = false
+
+local ContextActionService = game:GetService("ContextActionService")
+local HttpService = game:GetService("HttpService")
+local GuiService = game:GetService("GuiService")
 local CoreGui = game:GetService("CoreGui")
+local AvatarEditorService = game:GetService("AvatarEditorService")
+local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
-local player = Players.LocalPlayer
 
-local GUI_NAME = "ETW_ANTI_GRAB_V2"
-local enabled, destroyed = false, false
-
-local function guiParent()
-    if typeof(gethui) == "function" then
-        local ok, result = pcall(gethui)
-        if ok and result then return result end
-    end
-    return CoreGui
-end
-
-local parent = guiParent()
-pcall(function()
-    local old = parent:FindFirstChild(GUI_NAME)
-    if old then old:Destroy() end
-end)
-
-local gui = Instance.new("ScreenGui")
-gui.Name = GUI_NAME
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.Parent = parent
-
-local panel = Instance.new("Frame")
-panel.Size = UDim2.fromOffset(224, 118)
-panel.Position = UDim2.new(0.5, -112, 0.32, 0)
-panel.BackgroundColor3 = Color3.fromRGB(24, 27, 34)
-panel.BorderSizePixel = 0
-panel.Active = true
-panel.Parent = gui
-Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 10)
-local stroke = Instance.new("UIStroke", panel)
-stroke.Color = Color3.fromRGB(75, 82, 96)
-
-local top = Instance.new("Frame")
-top.Size = UDim2.new(1, 0, 0, 32)
-top.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
-top.BorderSizePixel = 0
-top.Active = true
-top.Parent = panel
-Instance.new("UICorner", top).CornerRadius = UDim.new(0, 10)
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -72, 1, 0)
-title.Position = UDim2.fromOffset(11, 0)
-title.BackgroundTransparency = 1
-title.Font = Enum.Font.GothamBold
-title.Text = "ANTI GRAB V2"
-title.TextColor3 = Color3.new(1, 1, 1)
-title.TextSize = 13
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = top
-
-local function makeButton(text, size, pos, color)
-    local b = Instance.new("TextButton")
-    b.Size, b.Position = size, pos
-    b.BackgroundColor3 = color
-    b.BorderSizePixel = 0
-    b.Font = Enum.Font.GothamBold
-    b.Text = text
-    b.TextColor3 = Color3.new(1, 1, 1)
-    b.TextSize = 14
-    b.Parent = top
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-    return b
-end
-
-local minimize = makeButton("—", UDim2.fromOffset(28, 24), UDim2.new(1, -62, 0, 4), Color3.fromRGB(65,72,86))
-local close = makeButton("×", UDim2.fromOffset(25, 24), UDim2.new(1, -30, 0, 4), Color3.fromRGB(145,55,60))
-
-local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -20, 0, 20)
-status.Position = UDim2.fromOffset(10, 42)
-status.BackgroundTransparency = 1
-status.Font = Enum.Font.Gotham
-status.Text = "Status: OFF"
-status.TextColor3 = Color3.fromRGB(190,195,205)
-status.TextSize = 11
-status.TextXAlignment = Enum.TextXAlignment.Left
-status.Parent = panel
-
-local toggle = Instance.new("TextButton")
-toggle.Size = UDim2.new(1, -20, 0, 34)
-toggle.Position = UDim2.fromOffset(10, 70)
-toggle.BackgroundColor3 = Color3.fromRGB(65,70,82)
-toggle.BorderSizePixel = 0
-toggle.Font = Enum.Font.GothamBold
-toggle.Text = "DEFENSE OFF"
-toggle.TextColor3 = Color3.new(1,1,1)
-toggle.TextSize = 12
-toggle.Parent = panel
-Instance.new("UICorner", toggle).CornerRadius = UDim.new(0,7)
-
-local minimized = false
-local function setEnabled(value)
-    enabled = value
-    if value then
-        toggle.Text = "DEFENSE ON"
-        toggle.BackgroundColor3 = Color3.fromRGB(45,125,88)
-        status.Text = "Status: PRE-DODGE ACTIVE"
-        status.TextColor3 = Color3.fromRGB(115,225,165)
-    else
-        toggle.Text = "DEFENSE OFF"
-        toggle.BackgroundColor3 = Color3.fromRGB(65,70,82)
-        status.Text = "Status: OFF"
-        status.TextColor3 = Color3.fromRGB(190,195,205)
-    end
-end
-
-toggle.MouseButton1Click:Connect(function() setEnabled(not enabled) end)
-minimize.MouseButton1Click:Connect(function()
-    minimized = not minimized
-    status.Visible, toggle.Visible = not minimized, not minimized
-    panel.Size = minimized and UDim2.fromOffset(224,32) or UDim2.fromOffset(224,118)
-    minimize.Text = minimized and "+" or "—"
-end)
-close.MouseButton1Click:Connect(function()
-    destroyed, enabled = true, false
-    gui:Destroy()
-end)
-
--- Drag panel using title bar.
-do
-    local dragging, dragStart, startPos = false, nil, nil
-    top.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-            dragging, dragStart, startPos = true, input.Position, panel.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then dragging = false end
-            end)
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
-            or input.UserInputType == Enum.UserInputType.Touch) then
-            local d = input.Position - dragStart
-            panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
-                startPos.Y.Scale, startPos.Y.Offset + d.Y)
-        end
-    end)
-end
-
--- Detection and dodge settings.
-local DANGER_RADIUS = 18       -- studs; proximity pre-warning
-local UP_HEIGHT = 4000
-local RANDOM_MIN, RANDOM_MAX = 120, 260
-local DODGE_COOLDOWN = 2.0
-local UP_WAIT = 0.20
-
-local character, root
-local lastDodge = 0
-local armed = true
-local characterAddedConnection
-
-local function ownPart(part)
-    return part and part:IsA("BasePart") and character and part:IsDescendantOf(character)
-end
-
-local function externalJoint(item)
-    if not item then return false end
-    local p0, p1
-    if item:IsA("WeldConstraint") or item:IsA("Weld") or item:IsA("Motor6D") then
-        p0, p1 = item.Part0, item.Part1
-    elseif item:IsA("RopeConstraint") or item:IsA("RodConstraint")
-        or item:IsA("SpringConstraint") or item:IsA("AlignPosition")
-        or item:IsA("AlignOrientation") then
-        local a0, a1 = item.Attachment0, item.Attachment1
-        p0, p1 = a0 and a0.Parent, a1 and a1.Parent
-    else
-        return false
-    end
-    local a, b = ownPart(p0), ownPart(p1)
-    return (a and p1 and not p1:IsDescendantOf(character))
-        or (b and p0 and not p0:IsDescendantOf(character))
-end
-
-local function randomOffset()
-    local angle = math.random() * math.pi * 2
-    local dist = math.random(RANDOM_MIN, RANDOM_MAX)
-    return Vector3.new(math.cos(angle) * dist, 0, math.sin(angle) * dist)
-end
-
-local function dodge(reason)
-    if not enabled or destroyed or not armed then return end
-    if not character or not character.Parent or not root or not root.Parent then return end
-    if os.clock() - lastDodge < DODGE_COOLDOWN then return end
-
-    lastDodge = os.clock()
-    armed = false
-    local origin = root.Position
-
-    status.Text = "Status: DODGING!"
-    pcall(function()
-        character:PivotTo(CFrame.new(origin + Vector3.new(0, UP_HEIGHT, 0)))
-    end)
-
-    task.wait(UP_WAIT)
-
-    if enabled and character and character.Parent and root and root.Parent then
-        pcall(function()
-            character:PivotTo(CFrame.new(origin + randomOffset()))
-        end)
-    end
-
-    status.Text = enabled and "Status: PRE-DODGE ACTIVE" or "Status: OFF"
-    warn("[ANTI GRAB V2] Dodge trigger:", reason)
-
-    -- Re-arm after the nearby player has moved away, or after a short timeout.
-    task.spawn(function()
-        local started = os.clock()
-        while enabled and not destroyed and os.clock() - started < 3 do
-            task.wait(0.08)
-            local someoneNear = false
-            if root and root.Parent then
-                for _, other in ipairs(Players:GetPlayers()) do
-                    if other ~= player and other.Character then
-                        local otherRoot = other.Character:FindFirstChild("HumanoidRootPart")
-                        if otherRoot and (otherRoot.Position - root.Position).Magnitude <= DANGER_RADIUS then
-                            someoneNear = true
-                            break
-                        end
-                    end
-                end
-            end
-            if not someoneNear then break end
-        end
-        armed = true
-    end)
-end
-
-local function setupCharacter(newCharacter)
-    character = newCharacter
-    root = character:WaitForChild("HumanoidRootPart", 10)
-end
-
-player.CharacterAdded:Connect(setupCharacter)
-if player.Character then task.spawn(setupCharacter, player.Character) end
-
--- Per-frame proximity check is more responsive than a 0.12s polling loop.
-local renderConnection
-renderConnection = RunService.RenderStepped:Connect(function()
-    if destroyed then
-        if renderConnection then renderConnection:Disconnect() end
-        return
-    end
-    if not enabled or not root or not root.Parent then return end
-
-    for _, other in ipairs(Players:GetPlayers()) do
-        if other ~= player and other.Character then
-            local otherRoot = other.Character:FindFirstChild("HumanoidRootPart")
-            if otherRoot then
-                local distance = (otherRoot.Position - root.Position).Magnitude
-                if distance <= DANGER_RADIUS then
-                    dodge("player entered " .. DANGER_RADIUS .. "-stud danger radius")
-                    return
-                end
-            end
-        end
-    end
-
-    -- Also check for an external joint/constraint, as a secondary signal.
-    if character then
-        for _, item in ipairs(character:GetDescendants()) do
-            if externalJoint(item) then
-                dodge("external " .. item.ClassName)
+local Emotes = {}
+local function AddEmote(name: string, id: IntValue, price: IntValue?)
+        if not (name and id) then
                 return
-            end
         end
-    end
+
+        table.insert(Emotes, {
+                ["name"] = name,
+                ["id"] = id,
+                ["icon"] = "rbxthumb://type=Asset&id=".. id .."&w=150&h=150",
+                ["price"] = price or 0,
+                ["index"] = #Emotes + 1,
+                ["sort"] = {}
+        })
+end
+local CurrentSort = "newestfirst"
+
+local FavoriteOff = "rbxassetid://10651060677"
+local FavoriteOn = "rbxassetid://10651061109"
+local FavoritedEmotes = {}
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "Emotes"
+ScreenGui.DisplayOrder = 2
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Enabled = false
+
+local BackFrame = Instance.new("Frame")
+BackFrame.Size = UDim2.new(0.9, 0, 0.5, 0)
+BackFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+BackFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+BackFrame.SizeConstraint = Enum.SizeConstraint.RelativeYY
+BackFrame.BackgroundTransparency = 1
+BackFrame.BorderSizePixel = 0
+BackFrame.Parent = ScreenGui
+
+local EmoteName = Instance.new("TextLabel")
+EmoteName.Name = "EmoteName"
+EmoteName.TextScaled = true
+EmoteName.AnchorPoint = Vector2.new(0.5, 0.5)
+EmoteName.Position = UDim2.new(-0.1, 0, 0.5, 0)
+EmoteName.Size = UDim2.new(0.2, 0, 0.2, 0)
+EmoteName.SizeConstraint = Enum.SizeConstraint.RelativeYY
+EmoteName.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+EmoteName.TextColor3 = Color3.new(1, 1, 1)
+EmoteName.BorderSizePixel = 0
+EmoteName.Parent = BackFrame
+
+local Corner = Instance.new("UICorner")
+Corner.Parent = EmoteName
+
+local Loading = Instance.new("TextLabel", BackFrame)
+Loading.AnchorPoint = Vector2.new(0.5, 0.5)
+Loading.Text = "Loading..."
+Loading.TextColor3 = Color3.new(1, 1, 1)
+Loading.BackgroundColor3 = Color3.new(0, 0, 0)
+Loading.TextScaled = true
+Loading.BackgroundTransparency = 0.5
+Loading.Size = UDim2.fromScale(0.2, 0.1)
+Loading.Position = UDim2.fromScale(0.5, 0.2)
+Corner:Clone().Parent = Loading
+
+local Frame = Instance.new("ScrollingFrame")
+Frame.Size = UDim2.new(1, 0, 1, 0)
+Frame.CanvasSize = UDim2.new(0, 0, 0, 0)
+Frame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Frame.ScrollingDirection = Enum.ScrollingDirection.Y
+Frame.AnchorPoint = Vector2.new(0.5, 0.5)
+Frame.Position = UDim2.new(0.5, 0, 0.5, 0)
+Frame.BackgroundTransparency = 1
+Frame.ScrollBarThickness = 5
+Frame.BorderSizePixel = 0
+Frame.MouseLeave:Connect(function()
+        EmoteName.Text = "Select an Emote"
+end)
+Frame.Parent = BackFrame
+
+local Grid = Instance.new("UIGridLayout")
+Grid.CellSize = UDim2.new(0.105, 0, 0, 0)
+Grid.CellPadding = UDim2.new(0.006, 0, 0.006, 0)
+Grid.SortOrder = Enum.SortOrder.LayoutOrder
+Grid.Parent = Frame
+
+local SortFrame = Instance.new("Frame")
+SortFrame.Visible = false
+SortFrame.BorderSizePixel = 0
+SortFrame.Position = UDim2.new(1, 5, -0.125, 0)
+SortFrame.Size = UDim2.new(0.2, 0, 0, 0)
+SortFrame.AutomaticSize = Enum.AutomaticSize.Y
+SortFrame.BackgroundTransparency = 1
+Corner:Clone().Parent = SortFrame
+SortFrame.Parent = BackFrame
+
+local SortList = Instance.new("UIListLayout")
+SortList.Padding = UDim.new(0.02, 0)
+SortList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+SortList.VerticalAlignment = Enum.VerticalAlignment.Top
+SortList.SortOrder = Enum.SortOrder.LayoutOrder
+SortList.Parent = SortFrame
+
+local function SortEmotes()
+        for i,Emote in pairs(Emotes) do
+                local EmoteButton = Frame:FindFirstChild(Emote.id)
+                if not EmoteButton then
+                        continue
+                end
+                local IsFavorited = table.find(FavoritedEmotes, Emote.id)
+                EmoteButton.LayoutOrder = Emote.sort[CurrentSort] + ((IsFavorited and 0) or #Emotes)
+                EmoteButton.number.Text = Emote.sort[CurrentSort]
+        end
+end
+
+local function createsort(order, text, sort)
+        local CreatedSort = Instance.new("TextButton")
+        CreatedSort.SizeConstraint = Enum.SizeConstraint.RelativeXX
+        CreatedSort.Size = UDim2.new(1, 0, 0.2, 0)
+        CreatedSort.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+        CreatedSort.LayoutOrder = order
+        CreatedSort.TextColor3 = Color3.new(1, 1, 1)
+        CreatedSort.Text = text
+        CreatedSort.TextScaled = true
+        CreatedSort.BorderSizePixel = 0
+        Corner:Clone().Parent = CreatedSort
+        CreatedSort.Parent = SortFrame
+        CreatedSort.MouseButton1Click:Connect(function()
+                SortFrame.Visible = false
+                CurrentSort = sort
+                SortEmotes()
+        end)
+        return CreatedSort
+end
+
+createsort(1, "Newest First", "newestfirst")
+createsort(2, "Oldest First", "oldestfirst")
+createsort(3, "Alphabetically First", "alphabeticfirst")
+createsort(4, "Alphabetically Last", "alphabeticlast")
+createsort(5, "Highest Price", "highestprice")
+createsort(6, "Lowest Price", "lowestprice")
+
+local SortButton = Instance.new("TextButton")
+SortButton.BorderSizePixel = 0
+SortButton.AnchorPoint = Vector2.new(0.5, 0.5)
+SortButton.Position = UDim2.new(0.925, -5, -0.075, 0)
+SortButton.Size = UDim2.new(0.15, 0, 0.1, 0)
+SortButton.TextScaled = true
+SortButton.TextColor3 = Color3.new(1, 1, 1)
+SortButton.BackgroundColor3 = Color3.new(0, 0, 0)
+SortButton.BackgroundTransparency = 0.3
+SortButton.Text = "Sort"
+SortButton.MouseButton1Click:Connect(function()
+        SortFrame.Visible = not SortFrame.Visible
+end)
+Corner:Clone().Parent = SortButton
+SortButton.Parent = BackFrame
+
+local CloseButton = Instance.new("TextButton")
+CloseButton.BorderSizePixel = 0
+CloseButton.AnchorPoint = Vector2.new(0.5, 0.5)
+CloseButton.Position = UDim2.new(0.075, 0, -0.075, 0)
+CloseButton.Size = UDim2.new(0.15, 0, 0.1, 0)
+CloseButton.TextScaled = true
+CloseButton.TextColor3 = Color3.new(1, 1, 1)
+CloseButton.BackgroundColor3 = Color3.new(0, 0, 0)
+CloseButton.BackgroundTransparency = 0.3
+CloseButton.Text = "Close"
+CloseButton.MouseButton1Click:Connect(function()
+        ScreenGui.Enabled = false
+end)
+Corner:Clone().Parent = CloseButton
+CloseButton.Parent = BackFrame
+
+local SearchBar = Instance.new("TextBox")
+SearchBar.BorderSizePixel = 0
+SearchBar.AnchorPoint = Vector2.new(0.5, 0.5)
+SearchBar.Position = UDim2.new(0.5, 0, -0.075, 0)
+SearchBar.Size = UDim2.new(0.55, 0, 0.1, 0)
+SearchBar.TextScaled = true
+SearchBar.PlaceholderText = "Search"
+SearchBar.TextColor3 = Color3.new(1, 1, 1)
+SearchBar.BackgroundColor3 = Color3.new(0, 0, 0)
+SearchBar.BackgroundTransparency = 0.3
+SearchBar:GetPropertyChangedSignal("Text"):Connect(function()
+        local text = SearchBar.Text:lower()
+        local buttons = Frame:GetChildren()
+        if text ~= text:sub(1,50) then
+                SearchBar.Text = SearchBar.Text:sub(1,50)
+                text = SearchBar.Text:lower()
+        end
+        if text ~= ""  then
+                for i,button in pairs(buttons) do
+                        if button:IsA("GuiButton") then
+                                local name = button:GetAttribute("name"):lower()
+                                if name:match(text) then
+                                        button.Visible = true
+                                else
+                                        button.Visible = false
+                                end
+                        end
+                end
+        else
+                for i,button in pairs(buttons) do
+                        if button:IsA("GuiButton") then
+                                button.Visible = true
+                        end
+                end
+        end
+end)
+Corner:Clone().Parent = SearchBar
+SearchBar.Parent = BackFrame
+
+local function openemotes(name, state, input)
+        if state == Enum.UserInputState.Begin then
+                ScreenGui.Enabled = not ScreenGui.Enabled
+        end
+end
+
+if IsStudio then
+        ContextActionService:BindActionAtPriority(
+                "Emote Menu",
+                openemotes,
+                true,
+                2001,
+                Enum.KeyCode.Comma
+        )
+else
+        ContextActionService:BindCoreActionAtPriority(
+                "Emote Menu",
+                openemotes,
+                true,
+                2001,
+                Enum.KeyCode.Comma
+        )
+end
+
+local inputconnect
+ScreenGui:GetPropertyChangedSignal("Enabled"):Connect(function()
+        if ScreenGui.Enabled == true then
+                EmoteName.Text = "Select an Emote"
+                SearchBar.Text = ""
+                SortFrame.Visible = false
+                GuiService:SetEmotesMenuOpen(false)
+                inputconnect = UserInputService.InputBegan:Connect(function(input, processed)
+                        if not processed then
+                                if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                                        ScreenGui.Enabled = false
+                                end
+                        end
+                end)
+        else
+                inputconnect:Disconnect()
+        end
 end)
 
-setEnabled(false)
-warn("[ANTI GRAB V2] UI loaded. Enable DEFENSE to activate proximity pre-dodge.")
+if not IsStudio then
+        GuiService.EmotesMenuOpenChanged:Connect(function(isopen)
+                if isopen then
+                        ScreenGui.Enabled = false
+                end
+        end)
+end
+
+GuiService.MenuOpened:Connect(function()
+        ScreenGui.Enabled = false
+end)
+
+if not game:IsLoaded() then
+        game.Loaded:Wait()
+end
+
+local LocalPlayer = Players.LocalPlayer
+
+if IsStudio then
+        ScreenGui.Parent = LocalPlayer.PlayerGui
+else
+        --thanks inf yield
+        local SynV3 = syn and DrawingImmediate
+        if (not is_sirhurt_closure) and (not SynV3) and (syn and syn.protect_gui) then
+                syn.protect_gui(ScreenGui)
+                ScreenGui.Parent = CoreGui
+        elseif get_hidden_gui or gethui then
+                local hiddenUI = get_hidden_gui or gethui
+                ScreenGui.Parent = hiddenUI()
+        else
+                ScreenGui.Parent = CoreGui
+        end
+end
+
+
+local function SendNotification(title, text)
+        if (not IsStudio) and syn and syn.toast_notification then
+                syn.toast_notification({
+                        Type = ToastType.Error,
+                        Title = title,
+                        Content = text
+                })
+        else
+                StarterGui:SetCore("SendNotification", {
+                        Title = title,
+                        Text = text
+                })
+        end
+end
+
+local function HumanoidPlayEmote(humanoid, name, id)
+        if IsStudio then
+                return humanoid:PlayEmote(name)
+        else
+                return humanoid:PlayEmoteAndGetAnimTrackById(id)
+        end
+end
+
+local function PlayEmote(name: string, id: IntValue)
+        ScreenGui.Enabled = false
+        SearchBar.Text = ""
+        local Humanoid = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        local Description = Humanoid and Humanoid:FindFirstChildOfClass("HumanoidDescription")
+        if not Description then
+                return
+        end
+        if LocalPlayer.Character.Humanoid.RigType ~= Enum.HumanoidRigType.R6 then
+                local succ, err = pcall(function()
+                        HumanoidPlayEmote(Humanoid, name, id)
+                end)
+                if not succ then
+                        Description:AddEmote(name, id)
+                        HumanoidPlayEmote(Humanoid, name, id)
+                end
+        else
+                SendNotification(
+                        "r6? lol",
+                        "you gotta be r15 dude"
+                )
+        end
+end
+
+local function WaitForChildOfClass(parent, class)
+        local child = parent:FindFirstChildOfClass(class)
+        while not child or child.ClassName ~= class do
+                child = parent.ChildAdded:Wait()
+        end
+        return child
+end
+
+local params = CatalogSearchParams.new()
+params.AssetTypes = {Enum.AvatarAssetType.EmoteAnimation}
+params.SortType = Enum.CatalogSortType.RecentlyCreated
+params.SortAggregation = Enum.CatalogSortAggregation.AllTime
+params.IncludeOffSale = true
+params.CreatorName = "Roblox"
+params.Limit = 120
+
+local function getCatalogPage()
+        local success, catalogPage = pcall(function()
+                return AvatarEditorService:SearchCatalog(params)
+        end)
+        if not success then
+                task.wait(5)
+                return getCatalogPage()
+        end
+        return catalogPage
+end
+
+local catalogPage = getCatalogPage()
+
+local pages = {}
+
+while true do
+        local currentPage = catalogPage:GetCurrentPage()
+        table.insert(pages, currentPage)
+        if catalogPage.IsFinished then
+                break
+        end
+        local function AdvanceToNextPage()
+                local success = pcall(function()
+                        catalogPage:AdvanceToNextPageAsync()
+                end)
+                if not success then
+                        task.wait(5)
+                        return AdvanceToNextPage()
+                end
+        end
+        AdvanceToNextPage()
+end
+
+local totalEmotes = {}
+for _, page in pairs(pages) do
+        for _, emote in pairs(page) do
+                table.insert(totalEmotes, emote)
+        end
+end
+
+for i, Emote in pairs(totalEmotes) do
+        AddEmote(Emote.Name, Emote.Id, Emote.Price)
+end
+
+--unreleased emotes
+AddEmote("Arm Wave", 5915773155)
+AddEmote("Head Banging", 5915779725)
+AddEmote("Face Calisthenics", 9830731012)
+
+--finished loading
+Loading:Destroy()
+
+--sorting options setup
+table.sort(Emotes, function(a, b)
+        return a.index < b.index
+end)
+for i,v in pairs(Emotes) do
+        v.sort.newestfirst = i
+end
+
+table.sort(Emotes, function(a, b)
+        return a.index > b.index
+end)
+for i,v in pairs(Emotes) do
+        v.sort.oldestfirst = i
+end
+
+table.sort(Emotes, function(a, b)
+        return a.name:lower() < b.name:lower()
+end)
+for i,v in pairs(Emotes) do
+        v.sort.alphabeticfirst = i
+end
+
+table.sort(Emotes, function(a, b)
+        return a.name:lower() > b.name:lower()
+end)
+for i,v in pairs(Emotes) do
+        v.sort.alphabeticlast = i
+end
+
+table.sort(Emotes, function(a, b)
+        return a.price < b.price
+end)
+for i,v in pairs(Emotes) do
+        v.sort.lowestprice = i
+end
+
+table.sort(Emotes, function(a, b)
+        return a.price > b.price
+end)
+for i,v in pairs(Emotes) do
+        v.sort.highestprice = i
+end
+
+
+local function IsFileFunc(...)
+        if IsStudio then
+                return
+        elseif isfile then
+                return isfile(...)
+        end
+end
+
+local function WriteFileFunc(...)
+        if IsStudio then
+                return
+        elseif writefile then
+                return writefile(...)
+        end
+end
+
+local function ReadFileFunc(...)
+        if IsStudio then
+                return
+        elseif readfile then
+                return readfile(...)
+        end
+end
+
+if not IsStudio then
+        if IsFileFunc("FavoritedEmotes.txt") then
+                if not pcall(function()
+                        FavoritedEmotes = HttpService:JSONDecode(ReadFileFunc("FavoritedEmotes.txt"))
+                end) then
+                        FavoritedEmotes = {}
+                end
+        else
+                WriteFileFunc("FavoritedEmotes.txt", HttpService:JSONEncode(FavoritedEmotes))
+        end
+        local UpdatedFavorites = {}
+        for i,name in pairs(FavoritedEmotes) do
+                if typeof(name) == "string" then
+                        for i,emote in pairs(Emotes) do
+                                if emote.name == name then
+                                        table.insert(UpdatedFavorites, emote.id)
+                                        break
+                                end
+                        end
+                end
+        end
+        if #UpdatedFavorites ~= 0 then
+                FavoritedEmotes = UpdatedFavorites
+                WriteFileFunc("FavoritedEmotes.txt", HttpService:JSONEncode(FavoritedEmotes))
+        end
+end
+
+
+local function CharacterAdded(Character)
+        for i,v in pairs(Frame:GetChildren()) do
+                if not v:IsA("UIGridLayout") then
+                        v:Destroy()
+                end
+        end
+        local Humanoid = WaitForChildOfClass(Character, "Humanoid")
+        local Description = Humanoid:WaitForChild("HumanoidDescription", 5) or Instance.new("HumanoidDescription", Humanoid)
+        local random = Instance.new("TextButton")
+        local Ratio = Instance.new("UIAspectRatioConstraint")
+        Ratio.AspectType = Enum.AspectType.ScaleWithParentSize
+        Ratio.Parent = random
+        random.LayoutOrder = 0
+        random.TextColor3 = Color3.new(1, 1, 1)
+        random.BorderSizePixel = 0
+        random.BackgroundTransparency = 0.5
+        random.BackgroundColor3 = Color3.new(0, 0, 0)
+        random.TextScaled = true
+        random.Text = "Random"
+        random:SetAttribute("name", "")
+        Corner:Clone().Parent = random
+        random.MouseButton1Click:Connect(function()
+                local randomemote = Emotes[math.random(1, #Emotes)]
+                PlayEmote(randomemote.name, randomemote.id)
+        end)
+        random.MouseEnter:Connect(function()
+                EmoteName.Text = "Random"
+        end)
+        random.Parent = Frame
+        for i,Emote in pairs(Emotes) do
+                Description:AddEmote(Emote.name, Emote.id)
+                local EmoteButton = Instance.new("ImageButton")
+                local IsFavorited = table.find(FavoritedEmotes, Emote.id)
+                EmoteButton.LayoutOrder = Emote.sort[CurrentSort] + ((IsFavorited and 0) or #Emotes)
+                EmoteButton.Name = Emote.id
+                EmoteButton:SetAttribute("name", Emote.name)
+                Corner:Clone().Parent = EmoteButton
+                EmoteButton.Image = Emote.icon
+                EmoteButton.BackgroundTransparency = 0.5
+                EmoteButton.BackgroundColor3 = Color3.new(0, 0, 0)
+                EmoteButton.BorderSizePixel = 0
+                Ratio:Clone().Parent = EmoteButton
+                local EmoteNumber = Instance.new("TextLabel")
+                EmoteNumber.Name = "number"
+                EmoteNumber.TextScaled = true
+                EmoteNumber.BackgroundTransparency = 1
+                EmoteNumber.TextColor3 = Color3.new(1, 1, 1)
+                EmoteNumber.BorderSizePixel = 0
+                EmoteNumber.AnchorPoint = Vector2.new(0.5, 0.5)
+                EmoteNumber.Size = UDim2.new(0.2, 0, 0.2, 0)
+                EmoteNumber.Position = UDim2.new(0.1, 0, 0.9, 0)
+                EmoteNumber.Text = Emote.sort[CurrentSort]
+                EmoteNumber.TextXAlignment = Enum.TextXAlignment.Center
+                EmoteNumber.TextYAlignment = Enum.TextYAlignment.Center
+                local UIStroke = Instance.new("UIStroke")
+                UIStroke.Transparency = 0.5
+                UIStroke.Parent = EmoteNumber
+                EmoteNumber.Parent = EmoteButton
+                EmoteButton.Parent = Frame
+                EmoteButton.MouseButton1Click:Connect(function()
+                        PlayEmote(Emote.name, Emote.id)
+                end)
+                EmoteButton.MouseEnter:Connect(function()
+                        EmoteName.Text = Emote.name
+                end)
+                local Favorite = Instance.new("ImageButton")
+                Favorite.Name = "favorite"
+                if table.find(FavoritedEmotes, Emote.id) then
+                        Favorite.Image = FavoriteOn
+                else
+                        Favorite.Image = FavoriteOff
+                end
+                Favorite.AnchorPoint = Vector2.new(0.5, 0.5)
+                Favorite.Size = UDim2.new(0.2, 0, 0.2, 0)
+                Favorite.Position = UDim2.new(0.9, 0, 0.9, 0)
+                Favorite.BorderSizePixel = 0
+                Favorite.BackgroundTransparency = 1
+                Favorite.Parent = EmoteButton
+                Favorite.MouseButton1Click:Connect(function()
+                        local index = table.find(FavoritedEmotes, Emote.id)
+                        if index then
+                                table.remove(FavoritedEmotes, index)
+                                Favorite.Image = FavoriteOff
+                                EmoteButton.LayoutOrder = Emote.sort[CurrentSort] + #Emotes
+                        else
+                                table.insert(FavoritedEmotes, Emote.id)
+                                Favorite.Image = FavoriteOn
+                                EmoteButton.LayoutOrder = Emote.sort[CurrentSort]
+                        end
+                        WriteFileFunc("FavoritedEmotes.txt", HttpService:JSONEncode(FavoritedEmotes))
+                end)
+        end
+        for i=1,9 do
+                local EmoteButton = Instance.new("Frame")
+                EmoteButton.LayoutOrder = 2147483647
+                EmoteButton.Name = "filler"
+                EmoteButton.BackgroundTransparency = 1
+                EmoteButton.BorderSizePixel = 0
+                Ratio:Clone().Parent = EmoteButton
+                EmoteButton.Visible = true
+                EmoteButton.Parent = Frame
+                EmoteButton.MouseEnter:Connect(function()
+                        EmoteName.Text = "Select an Emote"
+                end)
+        end
+end
+
+if LocalPlayer.Character then
+        CharacterAdded(LocalPlayer.Character)
+end
+LocalPlayer.CharacterAdded:Connect(CharacterAdded)
