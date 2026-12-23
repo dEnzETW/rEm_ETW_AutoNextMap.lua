@@ -54,21 +54,12 @@ do
         and type(previousInstance.shutdown) == "function" then
         local shutdownOK, shutdownResult = pcall(previousInstance.shutdown)
         if not shutdownOK or shutdownResult ~= true then
-            -- Fallback: close the previous CapCin GUI and let its
-            -- own AncestryChanged handler perform the cleanup.
-            if oldGui then
-                pcall(function() oldGui:Destroy() end)
-                task.wait(0.5)
-                if oldGui.Parent ~= nil then
-                    warn("[dEnzCreator] Replace Instance gagal: GUI lama masih aktif.")
-                    return
-                end
-            else
-                -- No old GUI remains; a leftover token is stale.
-                task.wait(0.15)
-            end
+            warn("[dEnzCreator] Replace Instance dibatalkan: CapCin lama belum berhasil dihentikan.")
+            return
         end
     elseif oldGui then
+        -- Compatibility path for CapCin runs started before this
+        -- Replace Instance token existed.
         local destroyOK, destroyError = pcall(function()
             oldGui:Destroy()
         end)
@@ -76,7 +67,7 @@ do
             warn("[dEnzCreator] Tidak bisa menutup GUI CapCin lama:", destroyError)
             return
         end
-        task.wait(0.5)
+        task.wait(0.35)
         if oldGui.Parent ~= nil then
             warn("[dEnzCreator] GUI CapCin lama belum tertutup; startup dibatalkan.")
             return
@@ -6900,53 +6891,34 @@ print("[dEnzCreator] V2 UI and MountEiger feature modules initialized.")
 
 -- ================================================================
 -- dEnzCreator | REPLACE INSTANCE SHUTDOWN REGISTRATION
--- The callback destroys the main GUI. CapCin's existing
--- AncestryChanged handler performs the single authoritative cleanup.
+-- Register without adding top-level local variables. CapCin's own
+-- AncestryChanged handler remains the authoritative cleanup routine.
 -- ================================================================
-do
-    local executionEnvironment = _G
-    if type(getgenv) == "function" then
-        local envOK, sharedEnv = pcall(getgenv)
-        if envOK and type(sharedEnv) == "table" then
-            executionEnvironment = sharedEnv
-        end
-    end
-
-    local instanceKey = "__DENZCREATOR_CAPCIN_ACTIVE_INSTANCE"
-    local currentInstance = {
-        status = "active"
-    }
-
-    currentInstance.shutdown = function()
+((type(getgenv) == "function" and getgenv()) or _G)["__DENZCREATOR_CAPCIN_ACTIVE_INSTANCE"] = {
+    status = "active",
+    shutdown = function()
         if not gui or gui.Parent == nil then
-            executionEnvironment[instanceKey] = nil
+            ((type(getgenv) == "function" and getgenv()) or _G)["__DENZCREATOR_CAPCIN_ACTIVE_INSTANCE"] = nil
             return true
         end
 
-        local destroyOK, destroyError = pcall(function()
+        if not pcall(function()
             gui:Destroy()
-        end)
-        if not destroyOK then
-            warn("[dEnzCreator] CapCin GUI shutdown failed:", destroyError)
+        end) then
+            warn("[dEnzCreator] CapCin GUI shutdown failed.")
             return false
         end
 
-        local deadline = os.clock() + 1.0
-        while gui.Parent ~= nil and os.clock() < deadline do
-            task.wait(0.05)
-        end
+        -- Destroying the GUI fires CapCin's existing cleanup handler.
+        task.wait(0.35)
 
-        if gui.Parent ~= nil then
-            warn("[dEnzCreator] GUI CapCin belum berhasil ditutup.")
+        if gui.Parent ~= nil or running ~= false
+            or (connection ~= nil and connection.Connected) then
+            warn("[dEnzCreator] Cleanup CapCin belum terkonfirmasi; instance baru ditahan.")
             return false
         end
 
-        -- AncestryChanged owns the actual cleanup. Give it a short
-        -- moment to stop workers and disconnect the Heartbeat.
-        task.wait(0.2)
-        executionEnvironment[instanceKey] = nil
+        ((type(getgenv) == "function" and getgenv()) or _G)["__DENZCREATOR_CAPCIN_ACTIVE_INSTANCE"] = nil
         return true
     end
-
-    executionEnvironment[instanceKey] = currentInstance
-end
+}
