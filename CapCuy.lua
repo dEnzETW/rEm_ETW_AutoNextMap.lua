@@ -23,24 +23,6 @@ if not whitelistOK or whitelistResult ~= true then
     return
 end
 print("[dEnzCreator] Whitelist passed; initializing V2 panel.")
-
--- Single-instance guard isolated in a do-scope to preserve main-chunk local capacity.
-do
-    local env = _G
-    pcall(function()
-        if type(getgenv) == "function" then
-            local candidate = getgenv()
-            if type(candidate) == "table" then env = candidate end
-        end
-    end)
-    local key = "__dEnzCreator_CapCin_Instance"
-    local previous = env[key]
-    if type(previous) == "table" and type(previous.stop) == "function" then
-        pcall(previous.stop)
-    end
-    env[key] = { active = true }
-end
-
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -2951,13 +2933,24 @@ local function setMountEigerHideMap(enabled)
     return true
 end
 
+-- Remove the previous main panel first. Its AncestryChanged handler
+-- performs the existing cleanup and disconnects the previous runtime.
+local playerGui = player:WaitForChild("PlayerGui")
+local previousGui = playerGui:FindFirstChild("dEnzCreator_ETW")
+if previousGui then
+    pcall(function()
+        previousGui:Destroy()
+    end)
+    task.wait()
+end
+
 local gui = Instance.new("ScreenGui")
 gui.Name = "dEnzCreator_ETW"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999
 gui.Enabled = true
-gui.Parent = player:WaitForChild("PlayerGui")
+gui.Parent = playerGui
 print("[dEnzCreator] Main ScreenGui parented to PlayerGui.")
 local frame = Instance.new("Frame")
 frame.Name = "Main"
@@ -6861,51 +6854,3 @@ end)
 print("[dEnzCreator STAGE 8 RAYCAST FLOOR] LocalChunkManager/Animate transition handling; Raycast detects map surface before Map/Chunks detach; roots restored when AutoFarm turns OFF; Grab/Eat animation 5x; Grab/post-Grab delays 0.02s/12.")
 print("[dEnzCreator V5] Auto Eat, Auto Farm, Rewards, Glitch Mode, Character > Emotes + WallClip + MountEiger Hide Maps + ESP Player List loaded.")
 print("[dEnzCreator] V2 UI and MountEiger feature modules initialized.")
-
--- Register cleanup for the next execution.
-do
-    local env = _G
-    pcall(function()
-        if type(getgenv) == "function" then
-            local candidate = getgenv()
-            if type(candidate) == "table" then env = candidate end
-        end
-    end)
-    local token = env["__dEnzCreator_CapCin_Instance"]
-    if type(token) == "table" then
-        token.stop = function()
-            if not token.active then return end
-            token.active = false
-            running = false
-            CFG.Farm = false
-            CFG.AutoEat = false
-            modeGlitchEnabled = false
-            afkProtectionEnabled = false
-            autoClaimEnabled = false
-            lootCoinsCandyEnabled = false
-            emotesEnabled = false
-            pcall(disconnectActionPack)
-            pcall(setWallClipEnabled, false)
-            pcall(cleanupStandaloneESP)
-            pcall(stopModeGlitchEngine)
-            pcall(setCharacterTransition, false)
-            pcall(restoreWorldRoots)
-            pcall(setHiddenMaps, false)
-            pcall(removeFarmFloor)
-            pcall(function()
-                if afkProtectionConnection then afkProtectionConnection:Disconnect(); afkProtectionConnection = nil end
-                if lootAddedConnection then lootAddedConnection:Disconnect(); lootAddedConnection = nil end
-                if lootRemovingConnection then lootRemovingConnection:Disconnect(); lootRemovingConnection = nil end
-                if workspaceMapConnection then workspaceMapConnection:Disconnect(); workspaceMapConnection = nil end
-                if characterTransitionConnection then characterTransitionConnection:Disconnect(); characterTransitionConnection = nil end
-                if inputChangedConnection then inputChangedConnection:Disconnect(); inputChangedConnection = nil end
-                if connection then connection:Disconnect() end
-                if wallClipCharacterConnection then wallClipCharacterConnection:Disconnect(); wallClipCharacterConnection = nil end
-                if modeGlitchCharacterConnection then modeGlitchCharacterConnection:Disconnect(); modeGlitchCharacterConnection = nil end
-            end)
-            pcall(function()
-                if gui and gui.Parent then gui:Destroy() end
-            end)
-        end
-    end
-end
