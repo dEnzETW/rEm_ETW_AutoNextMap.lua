@@ -23,6 +23,16 @@ if not whitelistOK or whitelistResult ~= true then
     return
 end
 print("[dEnzCreator] Whitelist passed; initializing V2 panel.")
+
+-- Single-instance guard: stop the previous CapCin before starting this one.
+local _CAPCIN_ENV = (type(getgenv) == "function" and getgenv()) or _G
+local _CAPCIN_KEY = "__dEnzCreator_CapCin_Instance"
+local _CAPCIN_PREVIOUS = _CAPCIN_ENV[_CAPCIN_KEY]
+if type(_CAPCIN_PREVIOUS) == "table" and type(_CAPCIN_PREVIOUS.stop) == "function" then
+    pcall(_CAPCIN_PREVIOUS.stop)
+end
+local _CAPCIN_INSTANCE = { active = true }
+_CAPCIN_ENV[_CAPCIN_KEY] = _CAPCIN_INSTANCE
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -6843,3 +6853,13 @@ end)
 print("[dEnzCreator STAGE 8 RAYCAST FLOOR] LocalChunkManager/Animate transition handling; Raycast detects map surface before Map/Chunks detach; roots restored when AutoFarm turns OFF; Grab/Eat animation 5x; Grab/post-Grab delays 0.02s/12.")
 print("[dEnzCreator V5] Auto Eat, Auto Farm, Rewards, Glitch Mode, Character > Emotes + WallClip + MountEiger Hide Maps + ESP Player List loaded.")
 print("[dEnzCreator] V2 UI and MountEiger feature modules initialized.")
+
+-- Registered after initialization so the next execution can shut this instance down.
+_CAPCIN_INSTANCE.stop = function()
+    if not _CAPCIN_INSTANCE.active then return end
+    _CAPCIN_INSTANCE.active = false
+    running, CFG.Farm, CFG.AutoEat, modeGlitchEnabled = false, false, false, false
+    pcall(function()
+        if gui and gui.Parent then gui:Destroy() end
+    end)
+end
