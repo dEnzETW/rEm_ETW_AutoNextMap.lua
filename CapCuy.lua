@@ -24,26 +24,22 @@ if not whitelistOK or whitelistResult ~= true then
 end
 print("[dEnzCreator] Whitelist passed; initializing V2 panel.")
 
--- Single-instance guard: safely stop the previous CapCin instance.
-local _CAPCIN_ENV = _G
-pcall(function()
-    if type(getgenv) == "function" then
-        local _env = getgenv()
-        if type(_env) == "table" then
-            _CAPCIN_ENV = _env
+-- Single-instance guard isolated in a do-scope to preserve main-chunk local capacity.
+do
+    local env = _G
+    pcall(function()
+        if type(getgenv) == "function" then
+            local candidate = getgenv()
+            if type(candidate) == "table" then env = candidate end
         end
+    end)
+    local key = "__dEnzCreator_CapCin_Instance"
+    local previous = env[key]
+    if type(previous) == "table" and type(previous.stop) == "function" then
+        pcall(previous.stop)
     end
-end)
-
-local _CAPCIN_KEY = "__dEnzCreator_CapCin_Instance"
-local _CAPCIN_PREVIOUS = _CAPCIN_ENV[_CAPCIN_KEY]
-if type(_CAPCIN_PREVIOUS) == "table"
-    and type(_CAPCIN_PREVIOUS.stop) == "function" then
-    pcall(_CAPCIN_PREVIOUS.stop)
+    env[key] = { active = true }
 end
-
-local _CAPCIN_INSTANCE = { active = true }
-_CAPCIN_ENV[_CAPCIN_KEY] = _CAPCIN_INSTANCE
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -6866,44 +6862,50 @@ print("[dEnzCreator STAGE 8 RAYCAST FLOOR] LocalChunkManager/Animate transition 
 print("[dEnzCreator V5] Auto Eat, Auto Farm, Rewards, Glitch Mode, Character > Emotes + WallClip + MountEiger Hide Maps + ESP Player List loaded.")
 print("[dEnzCreator] V2 UI and MountEiger feature modules initialized.")
 
--- Stop handler used by the next execution.
-_CAPCIN_INSTANCE.stop = function()
-    if not _CAPCIN_INSTANCE.active then return end
-    _CAPCIN_INSTANCE.active = false
-    running = false
-    CFG.Farm = false
-    CFG.AutoEat = false
-    modeGlitchEnabled = false
-    afkProtectionEnabled = false
-
+-- Register cleanup for the next execution.
+do
+    local env = _G
     pcall(function()
-        if afkProtectionConnection then
-            afkProtectionConnection:Disconnect()
-            afkProtectionConnection = nil
+        if type(getgenv) == "function" then
+            local candidate = getgenv()
+            if type(candidate) == "table" then env = candidate end
         end
     end)
-    pcall(function()
-        if connection then connection:Disconnect() end
-    end)
-    pcall(function()
-        if inputChangedConnection then
-            inputChangedConnection:Disconnect()
-            inputChangedConnection = nil
+    local token = env["__dEnzCreator_CapCin_Instance"]
+    if type(token) == "table" then
+        token.stop = function()
+            if not token.active then return end
+            token.active = false
+            running = false
+            CFG.Farm = false
+            CFG.AutoEat = false
+            modeGlitchEnabled = false
+            afkProtectionEnabled = false
+            autoClaimEnabled = false
+            lootCoinsCandyEnabled = false
+            emotesEnabled = false
+            pcall(disconnectActionPack)
+            pcall(setWallClipEnabled, false)
+            pcall(cleanupStandaloneESP)
+            pcall(stopModeGlitchEngine)
+            pcall(setCharacterTransition, false)
+            pcall(restoreWorldRoots)
+            pcall(setHiddenMaps, false)
+            pcall(removeFarmFloor)
+            pcall(function()
+                if afkProtectionConnection then afkProtectionConnection:Disconnect(); afkProtectionConnection = nil end
+                if lootAddedConnection then lootAddedConnection:Disconnect(); lootAddedConnection = nil end
+                if lootRemovingConnection then lootRemovingConnection:Disconnect(); lootRemovingConnection = nil end
+                if workspaceMapConnection then workspaceMapConnection:Disconnect(); workspaceMapConnection = nil end
+                if characterTransitionConnection then characterTransitionConnection:Disconnect(); characterTransitionConnection = nil end
+                if inputChangedConnection then inputChangedConnection:Disconnect(); inputChangedConnection = nil end
+                if connection then connection:Disconnect() end
+                if wallClipCharacterConnection then wallClipCharacterConnection:Disconnect(); wallClipCharacterConnection = nil end
+                if modeGlitchCharacterConnection then modeGlitchCharacterConnection:Disconnect(); modeGlitchCharacterConnection = nil end
+            end)
+            pcall(function()
+                if gui and gui.Parent then gui:Destroy() end
+            end)
         end
-    end)
-    pcall(function()
-        if workspaceMapConnection then
-            workspaceMapConnection:Disconnect()
-            workspaceMapConnection = nil
-        end
-    end)
-    pcall(function()
-        if characterTransitionConnection then
-            characterTransitionConnection:Disconnect()
-            characterTransitionConnection = nil
-        end
-    end)
-    pcall(function()
-        if gui and gui.Parent then gui:Destroy() end
-    end)
+    end
 end
