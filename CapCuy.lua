@@ -34,47 +34,47 @@ if not player then return end
 
 -- ================================================================
 -- dEnzCreator | REPLACE INSTANCE STARTUP
--- Reuses CapCin's own GUI AncestryChanged cleanup instead of
--- duplicating the feature cleanup routines.
+-- Isolated in its own function so its temporary locals do not
+-- consume the main script's 200 local-register budget.
 -- ================================================================
-do
-    local executionEnvironment = _G
+if not (function()
+    local env = _G
     if type(getgenv) == "function" then
-        local envOK, sharedEnv = pcall(getgenv)
-        if envOK and type(sharedEnv) == "table" then
-            executionEnvironment = sharedEnv
+        local ok, shared = pcall(getgenv)
+        if ok and type(shared) == "table" then
+            env = shared
         end
     end
 
-    local instanceKey = "__DENZCREATOR_CAPCIN_ACTIVE_INSTANCE"
-    local previousInstance = executionEnvironment[instanceKey]
+    local key = "__DENZCREATOR_CAPCIN_ACTIVE_INSTANCE"
+    local previous = env[key]
     local oldGui = player:WaitForChild("PlayerGui"):FindFirstChild("dEnzCreator_ETW")
 
-    if type(previousInstance) == "table"
-        and type(previousInstance.shutdown) == "function" then
-        local shutdownOK, shutdownResult = pcall(previousInstance.shutdown)
-        if not shutdownOK or shutdownResult ~= true then
-            warn("[dEnzCreator] Replace Instance dibatalkan: CapCin lama belum berhasil dihentikan.")
-            return
+    if type(previous) == "table" and type(previous.shutdown) == "function" then
+        local ok, result = pcall(previous.shutdown)
+        if not ok or result ~= true then
+            warn("[dEnzCreator] Replace Instance dibatalkan: instance lama belum berhenti.")
+            return false
         end
     elseif oldGui then
-        -- Compatibility path for CapCin runs started before this
-        -- Replace Instance token existed.
-        local destroyOK, destroyError = pcall(function()
+        local ok = pcall(function()
             oldGui:Destroy()
         end)
-        if not destroyOK then
-            warn("[dEnzCreator] Tidak bisa menutup GUI CapCin lama:", destroyError)
-            return
+        if not ok then
+            warn("[dEnzCreator] Tidak bisa menutup GUI CapCin lama.")
+            return false
         end
         task.wait(0.35)
         if oldGui.Parent ~= nil then
-            warn("[dEnzCreator] GUI CapCin lama belum tertutup; startup dibatalkan.")
-            return
+            warn("[dEnzCreator] GUI CapCin lama belum tertutup.")
+            return false
         end
     end
 
-    executionEnvironment[instanceKey] = nil
+    env[key] = nil
+    return true
+end)() then
+    return
 end
 local afkProtectionEnabled = false
 local afkProtectionConnection = player.Idled:Connect(function()
@@ -6894,6 +6894,7 @@ print("[dEnzCreator] V2 UI and MountEiger feature modules initialized.")
 -- Register without adding top-level local variables. CapCin's own
 -- AncestryChanged handler remains the authoritative cleanup routine.
 -- ================================================================
+(function()
 ((type(getgenv) == "function" and getgenv()) or _G)["__DENZCREATOR_CAPCIN_ACTIVE_INSTANCE"] = {
     status = "active",
     shutdown = function()
@@ -6922,3 +6923,5 @@ print("[dEnzCreator] V2 UI and MountEiger feature modules initialized.")
         return true
     end
 }
+
+end)()
