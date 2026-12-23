@@ -31,6 +31,51 @@ local VirtualUser = game:GetService("VirtualUser")
 local Workspace = game:GetService("Workspace")
 local player = Players.LocalPlayer
 if not player then return end
+
+-- ================================================================
+-- dEnzCreator | REPLACE INSTANCE STARTUP
+-- Reuses CapCin's own GUI AncestryChanged cleanup instead of
+-- duplicating the feature cleanup routines.
+-- ================================================================
+do
+    local executionEnvironment = _G
+    if type(getgenv) == "function" then
+        local envOK, sharedEnv = pcall(getgenv)
+        if envOK and type(sharedEnv) == "table" then
+            executionEnvironment = sharedEnv
+        end
+    end
+
+    local instanceKey = "__DENZCREATOR_CAPCIN_ACTIVE_INSTANCE"
+    local previousInstance = executionEnvironment[instanceKey]
+    local oldGui = player:WaitForChild("PlayerGui"):FindFirstChild("dEnzCreator_ETW")
+
+    if type(previousInstance) == "table"
+        and type(previousInstance.shutdown) == "function" then
+        local shutdownOK, shutdownResult = pcall(previousInstance.shutdown)
+        if not shutdownOK or shutdownResult ~= true then
+            warn("[dEnzCreator] Replace Instance dibatalkan: CapCin lama belum berhasil dihentikan.")
+            return
+        end
+    elseif oldGui then
+        -- Compatibility path for CapCin runs started before this
+        -- Replace Instance token existed.
+        local destroyOK, destroyError = pcall(function()
+            oldGui:Destroy()
+        end)
+        if not destroyOK then
+            warn("[dEnzCreator] Tidak bisa menutup GUI CapCin lama:", destroyError)
+            return
+        end
+        task.wait(0.35)
+        if oldGui.Parent ~= nil then
+            warn("[dEnzCreator] GUI CapCin lama belum tertutup; startup dibatalkan.")
+            return
+        end
+    end
+
+    executionEnvironment[instanceKey] = nil
+end
 local afkProtectionEnabled = false
 local afkProtectionConnection = player.Idled:Connect(function()
     if not afkProtectionEnabled then return end
@@ -2933,24 +2978,13 @@ local function setMountEigerHideMap(enabled)
     return true
 end
 
--- Remove the previous main panel first. Its AncestryChanged handler
--- performs the existing cleanup and disconnects the previous runtime.
-local playerGui = player:WaitForChild("PlayerGui")
-local previousGui = playerGui:FindFirstChild("dEnzCreator_ETW")
-if previousGui then
-    pcall(function()
-        previousGui:Destroy()
-    end)
-    task.wait()
-end
-
 local gui = Instance.new("ScreenGui")
 gui.Name = "dEnzCreator_ETW"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999
 gui.Enabled = true
-gui.Parent = playerGui
+gui.Parent = player:WaitForChild("PlayerGui")
 print("[dEnzCreator] Main ScreenGui parented to PlayerGui.")
 local frame = Instance.new("Frame")
 frame.Name = "Main"
@@ -6854,3 +6888,60 @@ end)
 print("[dEnzCreator STAGE 8 RAYCAST FLOOR] LocalChunkManager/Animate transition handling; Raycast detects map surface before Map/Chunks detach; roots restored when AutoFarm turns OFF; Grab/Eat animation 5x; Grab/post-Grab delays 0.02s/12.")
 print("[dEnzCreator V5] Auto Eat, Auto Farm, Rewards, Glitch Mode, Character > Emotes + WallClip + MountEiger Hide Maps + ESP Player List loaded.")
 print("[dEnzCreator] V2 UI and MountEiger feature modules initialized.")
+
+-- ================================================================
+-- dEnzCreator | REPLACE INSTANCE SHUTDOWN REGISTRATION
+-- The callback destroys the main GUI. CapCin's existing
+-- AncestryChanged handler performs the single authoritative cleanup.
+-- ================================================================
+do
+    local executionEnvironment = _G
+    if type(getgenv) == "function" then
+        local envOK, sharedEnv = pcall(getgenv)
+        if envOK and type(sharedEnv) == "table" then
+            executionEnvironment = sharedEnv
+        end
+    end
+
+    local instanceKey = "__DENZCREATOR_CAPCIN_ACTIVE_INSTANCE"
+    local currentInstance = {
+        status = "active"
+    }
+
+    currentInstance.shutdown = function()
+        if not gui or gui.Parent == nil then
+            executionEnvironment[instanceKey] = nil
+            return true
+        end
+
+        local destroyOK, destroyError = pcall(function()
+            gui:Destroy()
+        end)
+        if not destroyOK then
+            warn("[dEnzCreator] CapCin GUI shutdown failed:", destroyError)
+            return false
+        end
+
+        local deadline = os.clock() + 1.0
+        while os.clock() < deadline do
+            local guiRemoved = gui.Parent == nil
+            local mainLoopStopped = running == false
+            local heartbeatDisconnected = connection == nil or not connection.Connected
+            if guiRemoved and mainLoopStopped and heartbeatDisconnected then
+                break
+            end
+            task.wait(0.05)
+        end
+
+        if gui.Parent ~= nil or running ~= false
+            or (connection ~= nil and connection.Connected) then
+            warn("[dEnzCreator] Cleanup CapCin belum terkonfirmasi; instance baru ditahan.")
+            return false
+        end
+
+        executionEnvironment[instanceKey] = nil
+        return true
+    end
+
+    executionEnvironment[instanceKey] = currentInstance
+end
