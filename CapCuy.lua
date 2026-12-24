@@ -606,18 +606,49 @@ local function lootCoinsCandyStep()
         return
     end
 
-    -- Cube collector: global Workspace registry, matching MountEiger.
-    if now - lastCubeLootScanAt >= LOOT_SCAN_DELAY then
+    local scanCube = now - lastCubeLootScanAt >= LOOT_SCAN_DELAY
+    local scanCandy = now - lastCandyLootScanAt >= LOOT_SCAN_DELAY
+    local scanOrnaments = now - pendingCandyPickup.ornamentsLastScanAt >= LOOT_SCAN_DELAY
+    if not scanCube and not scanCandy and not scanOrnaments then return end
+
+    -- Rewards-only collector: simulate touch only with character body parts
+    -- already close to the loot. It never moves or teleports the character.
+    -- Checking all direct character BaseParts also covers R6/R15 body layouts
+    -- where the nearest contact point may be a limb rather than the root.
+    local characterParts = {}
+    for _, part in ipairs(char:GetChildren()) do
+        if part:IsA("BasePart") then
+            characterParts[#characterParts + 1] = part
+        end
+    end
+
+    local function touchNearbyLoot(item)
+        if not item or not item.Parent then return false end
+        local itemPosition = item.Position
+        local touched = false
+        for _, bodyPart in ipairs(characterParts) do
+            if bodyPart.Parent
+                and (bodyPart.Position - itemPosition).Magnitude <= 12 then
+                local ok = pcall(function()
+                    firetouchinterest(bodyPart, item, 0)
+                    firetouchinterest(bodyPart, item, 1)
+                end)
+                if ok then touched = true end
+            end
+        end
+        return touched
+    end
+
+    -- Cube collector: use nearby body contacts and retain per-item cooldown.
+    if scanCube then
         lastCubeLootScanAt = now
         for item in pairs(cubeLootTargets) do
             if item.Parent and canCollectLoot(item, "Cube") then
                 local previous = cubeLootLastTouch[item] or 0
                 if now - previous >= LOOT_TOUCH_COOLDOWN then
-                    cubeLootLastTouch[item] = now
-                    pcall(function()
-                        firetouchinterest(root, item, 0)
-                        firetouchinterest(root, item, 1)
-                    end)
+                    if touchNearbyLoot(item) then
+                        cubeLootLastTouch[item] = now
+                    end
                 end
             elseif not item.Parent then
                 unregisterLoot(item)
@@ -626,18 +657,14 @@ local function lootCoinsCandyStep()
     end
 
     -- Candy collector remains independent so its counter is not mixed with Cube.
-    if now - lastCandyLootScanAt >= LOOT_SCAN_DELAY then
+    if scanCandy then
         lastCandyLootScanAt = now
         for item in pairs(candyLootTargets) do
             if item.Parent and canCollectLoot(item, "Candy") then
                 local previous = candyLootLastTouch[item] or 0
                 if now - previous >= LOOT_TOUCH_COOLDOWN then
-                    candyLootLastTouch[item] = now
-                    local touched = pcall(function()
-                        firetouchinterest(root, item, 0)
-                        firetouchinterest(root, item, 1)
-                    end)
-                    if touched then
+                    if touchNearbyLoot(item) then
+                        candyLootLastTouch[item] = now
                         pendingCandyPickup[item] = true
                     end
                 end
@@ -649,7 +676,7 @@ local function lootCoinsCandyStep()
 
     -- Ornament: only touch and count items explicitly owned by the local player.
     -- Keep the same touch/cooldown/removal confirmation pattern as Candy.
-    if now - pendingCandyPickup.ornamentsLastScanAt >= LOOT_SCAN_DELAY then
+    if scanOrnaments then
         pendingCandyPickup.ornamentsLastScanAt = now
         for item in pairs(pendingCandyPickup.ornamentsTargets) do
             local owner = item and item:FindFirstChild("Owner")
@@ -660,12 +687,8 @@ local function lootCoinsCandyStep()
             if item.Parent and canCollectLoot(item, "Ornament") and isLocalOwner then
                 local previous = pendingCandyPickup.ornamentsLastTouch[item] or 0
                 if now - previous >= LOOT_TOUCH_COOLDOWN then
-                    pendingCandyPickup.ornamentsLastTouch[item] = now
-                    local touched = pcall(function()
-                        firetouchinterest(root, item, 0)
-                        firetouchinterest(root, item, 1)
-                    end)
-                    if touched then
+                    if touchNearbyLoot(item) then
+                        pendingCandyPickup.ornamentsLastTouch[item] = now
                         pendingCandyPickup.ornamentsPending[item] = true
                     end
                 end
