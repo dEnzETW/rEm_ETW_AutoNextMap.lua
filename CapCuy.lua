@@ -31,51 +31,6 @@ local VirtualUser = game:GetService("VirtualUser")
 local Workspace = game:GetService("Workspace")
 local player = Players.LocalPlayer
 if not player then return end
-
--- ================================================================
--- dEnzCreator | REPLACE INSTANCE STARTUP
--- Isolated in its own function so its temporary locals do not
--- consume the main script's 200 local-register budget.
--- ================================================================
-if not (function()
-    local env = _G
-    if type(getgenv) == "function" then
-        local ok, shared = pcall(getgenv)
-        if ok and type(shared) == "table" then
-            env = shared
-        end
-    end
-
-    local key = "__DENZCREATOR_CAPCIN_ACTIVE_INSTANCE"
-    local previous = env[key]
-    local oldGui = player:WaitForChild("PlayerGui"):FindFirstChild("dEnzCreator_ETW")
-
-    if type(previous) == "table" and type(previous.shutdown) == "function" then
-        local ok, result = pcall(previous.shutdown)
-        if not ok or result ~= true then
-            warn("[dEnzCreator] Replace Instance dibatalkan: instance lama belum berhenti.")
-            return false
-        end
-    elseif oldGui then
-        local ok = pcall(function()
-            oldGui:Destroy()
-        end)
-        if not ok then
-            warn("[dEnzCreator] Tidak bisa menutup GUI CapCin lama.")
-            return false
-        end
-        task.wait(0.35)
-        if oldGui.Parent ~= nil then
-            warn("[dEnzCreator] GUI CapCin lama belum tertutup.")
-            return false
-        end
-    end
-
-    env[key] = nil
-    return true
-end)() then
-    return
-end
 local afkProtectionEnabled = false
 local afkProtectionConnection = player.Idled:Connect(function()
     if not afkProtectionEnabled then return end
@@ -139,8 +94,9 @@ local function applyCharacterTransitionToCharacter(char, hum)
     if transitionBoundCharacter ~= char then
         transitionBoundCharacter = char
     end
-    setCharacterScriptDisabled(char:FindFirstChild("LocalChunkManager"), true)
-    setCharacterScriptDisabled(char:FindFirstChild("Animate"), true)
+    -- Keep the game's character controller and animation scripts enabled.
+    -- Disabling LocalChunkManager/Animate during AutoFarm can leave manual
+    -- Grab/Eat/Throw input and character animations unavailable after cleanup.
 end
 local function restoreCharacterTransition()
     characterTransitionEnabled = false
@@ -3402,7 +3358,7 @@ do
                 local thisRun = runGeneration
                 busy = true
                 lastGrabAt = os.clock()
-                setStatus("360ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â° positioning | @" .. target.Name, C.on)
+                setStatus("360ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â° positioning | @" .. target.Name, C.on)
                 local moved, moveError = pcall(function() myChar:PivotTo(desiredPivot) end)
                 if not moved then
                     busy = false
@@ -3410,7 +3366,7 @@ do
                     return
                 end
 
-                -- One-shot action: random 360ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â° placement at a 1-stud body gap, then Grab.
+                -- One-shot action: random 360ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â° placement at a 1-stud body gap, then Grab.
                 -- No origin save, return teleport, wait loop, follow loop, or automatic retry.
                 if thisRun ~= runGeneration or not gui.Parent then busy = false; return end
                 local fired, fireError = pcall(function()
@@ -3430,7 +3386,7 @@ do
             end
 
             local function updatePanelHeight()
-                -- Fixed 140ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â200 outer dimensions; the player list scrolls when needed.
+                -- Fixed 140ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â200 outer dimensions; the player list scrolls when needed.
                 panel.Size = UDim2.fromOffset(140, 200)
                 list.Size = UDim2.new(1, -16, 0, 154)
                 list.CanvasPosition = Vector2.new(0, 0)
@@ -6888,40 +6844,3 @@ end)
 print("[dEnzCreator STAGE 8 RAYCAST FLOOR] LocalChunkManager/Animate transition handling; Raycast detects map surface before Map/Chunks detach; roots restored when AutoFarm turns OFF; Grab/Eat animation 5x; Grab/post-Grab delays 0.02s/12.")
 print("[dEnzCreator V5] Auto Eat, Auto Farm, Rewards, Glitch Mode, Character > Emotes + WallClip + MountEiger Hide Maps + ESP Player List loaded.")
 print("[dEnzCreator] V2 UI and MountEiger feature modules initialized.")
-
--- ================================================================
--- dEnzCreator | REPLACE INSTANCE SHUTDOWN REGISTRATION
--- Register without adding top-level local variables. CapCin's own
--- AncestryChanged handler remains the authoritative cleanup routine.
--- ================================================================
-(function()
-((type(getgenv) == "function" and getgenv()) or _G)["__DENZCREATOR_CAPCIN_ACTIVE_INSTANCE"] = {
-    status = "active",
-    shutdown = function()
-        if not gui or gui.Parent == nil then
-            ((type(getgenv) == "function" and getgenv()) or _G)["__DENZCREATOR_CAPCIN_ACTIVE_INSTANCE"] = nil
-            return true
-        end
-
-        if not pcall(function()
-            gui:Destroy()
-        end) then
-            warn("[dEnzCreator] CapCin GUI shutdown failed.")
-            return false
-        end
-
-        -- Destroying the GUI fires CapCin's existing cleanup handler.
-        task.wait(0.35)
-
-        if gui.Parent ~= nil or running ~= false
-            or (connection ~= nil and connection.Connected) then
-            warn("[dEnzCreator] Cleanup CapCin belum terkonfirmasi; instance baru ditahan.")
-            return false
-        end
-
-        ((type(getgenv) == "function" and getgenv()) or _G)["__DENZCREATOR_CAPCIN_ACTIVE_INSTANCE"] = nil
-        return true
-    end
-}
-
-end)()
