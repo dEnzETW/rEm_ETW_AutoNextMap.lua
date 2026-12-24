@@ -647,17 +647,12 @@ local function lootCoinsCandyStep()
         end
     end
 
-    -- Ornament: only touch and count items explicitly owned by the local player.
+    -- Ornament: collect all detected ornaments, including gifts from other players.
     -- Keep the same touch/cooldown/removal confirmation pattern as Candy.
     if now - pendingCandyPickup.ornamentsLastScanAt >= LOOT_SCAN_DELAY then
         pendingCandyPickup.ornamentsLastScanAt = now
         for item in pairs(pendingCandyPickup.ornamentsTargets) do
-            local owner = item and item:FindFirstChild("Owner")
-            local ownerValue = owner and owner.Value
-            local isLocalOwner = ownerValue == player.Name
-                or (typeof(ownerValue) == "Instance" and ownerValue.Name == player.Name)
-
-            if item.Parent and canCollectLoot(item, "Ornament") and isLocalOwner then
+            if item.Parent and canCollectLoot(item, "Ornament") then
                 local previous = pendingCandyPickup.ornamentsLastTouch[item] or 0
                 if now - previous >= LOOT_TOUCH_COOLDOWN then
                     pendingCandyPickup.ornamentsLastTouch[item] = now
@@ -6464,7 +6459,6 @@ local function safetyGuardStep()
 
     -- Fail safe: stop farming; do not attempt to bypass or conceal game checks.
     CFG.Farm = false
-    lootCoinsCandyEnabled = false
     afkProtectionEnabled = false
     safetyGuardEnabled = false
     safetyGuardMissingSince = nil
@@ -6512,11 +6506,7 @@ end
 
 local autoEatToggle = makeToggle("Auto Eat", 1, AUTO_ACCENT, CFG.AutoEat, function(on)
     CFG.AutoEat = on
-    -- Loot collection follows either active farming mode.
-    -- Auto Eat in public mode must collect Cube + Candy too.
-    lootCoinsCandyEnabled = on or CFG.Farm or modeGlitchEnabled
-    lastCubeLootScanAt = 0
-    lastCandyLootScanAt = 0
+    -- Loot collection is managed exclusively by the Rewards toggle.
     autoEatPhase = "grab"
     nextAutoEatActionAt = 0
     if not on then
@@ -6541,13 +6531,10 @@ autoFarmToggle = makeToggle("Auto Farm", 2, AUTO_ACCENT, CFG.Farm, function(on)
         end
     end
     CFG.Farm = on
-    -- Keep loot collection running if Auto Eat remains enabled.
-    lootCoinsCandyEnabled = on or CFG.AutoEat or modeGlitchEnabled
+    -- Loot collection is managed exclusively by the Rewards toggle.
     afkProtectionEnabled = on
     safetyGuardEnabled = on
     safetyGuardMissingSince = nil
-    lastCubeLootScanAt = 0
-    lastCandyLootScanAt = 0
     local playerScripts = player:FindFirstChild("PlayerScripts")
     local cubeVis = playerScripts and playerScripts:FindFirstChild("CubeVis")
     if cubeVis then cubeVis.Enabled = not on end
@@ -6611,11 +6598,19 @@ local function claimRewardsStep()
         pcall(function() spinEvent:FireServer() end)
     end
 end
+
+-- Rewards is the single entry point for reward claims and the global loot collector.
+-- AutoFarm, AutoEat, and Glitch Mode do not call the collector.
+local function rewardsStep()
+    if not autoClaimEnabled then return end
+    claimRewardsStep()
+    lootCoinsCandyStep()
+end
+
 makeToggle("Rewards", 3, AUTO_ACCENT, false, function(on)
     autoClaimEnabled = on
-    -- Rewards also enables the existing loot collector: Cube + Candy + local-player Ornaments.
-    -- Keep collection alive when another mode still needs it after Rewards is turned OFF.
-    lootCoinsCandyEnabled = on or CFG.AutoEat or CFG.Farm or modeGlitchEnabled
+    -- Rewards alone owns Cube + Candy + Ornament collection.
+    lootCoinsCandyEnabled = on
     lastCubeLootScanAt = 0
     lastCandyLootScanAt = 0
     pendingCandyPickup.ornamentsLastScanAt = 0
@@ -6624,9 +6619,7 @@ end)
 -- Glitch Mode owns its Grab > Eat 1 > Eat 2 > Throw + clockwise spiral teleport cycle.
 local glitchModeToggle = makeToggle("Glitch Mode", 4, AUTO_ACCENT, false, function(on)
     setModeGlitchEnabled(on)
-    lootCoinsCandyEnabled = on or CFG.AutoEat or CFG.Farm
-    lastCubeLootScanAt = 0
-    lastCandyLootScanAt = 0
+    -- Loot collection is managed exclusively by the Rewards toggle.
     autoEatPhase = "grab"
     nextAutoEatActionAt = 0
     print("[dEnzCreator Glitch Mode]", on and "ON" or "OFF",
@@ -6794,8 +6787,7 @@ local connection = RunService.Heartbeat:Connect(function()
     if not running then return end
     pcall(updateRuntimeMonitor)
     pcall(safetyGuardStep)
-    pcall(claimRewardsStep)
-    pcall(lootCoinsCandyStep)
+    pcall(rewardsStep)
     if CFG.Farm then
         pcall(monitorGrabEatAvailability)
         pcall(farmStep)
